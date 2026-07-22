@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use SegProbe in your research, please cite this software."
+title: "SegProbe"
+type: software
+version: 0.1.0
+authors:
+  - family-names: "Ebou"
+    given-names: "Elhaj Samitt"
+    orcid: "https://orcid.org/0009-0004-5324-2385"
+repository-code: "https://github.com/hajteyib/segprobe"
+license: "Apache-2.0"
+keywords:
+  - medical image segmentation
+  - prompt evaluation
+  - interactive segmentation
+  - bounding boxes
+  - reproducibility

@@ -130,6 +130,11 @@ python -m build
 The runtime dependency is only NumPy. Tests use small synthetic masks and do
 not download images or model weights.
 
+## Citation
+
+If SegProbe supports your research, please cite the software using the metadata
+in [`CITATION.cff`](CITATION.cff).
+
 ## License
 
 Apache-2.0.

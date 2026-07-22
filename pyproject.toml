@@ -9,6 +9,7 @@ description = "Reproducible, model-agnostic prompt evaluation for medical segmen
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
+authors = [{ name = "Elhaj Samitt Ebou" }]
 dependencies = ["numpy>=1.23"]
 classifiers = [
   "Development Status :: 3 - Alpha",
