@@ -6,7 +6,7 @@ and evaluates the resulting masks through one small API.
 
 ![SegProbe overview](docs/assets/segprobe-overview.png)
 
-It started as code we used while testing MedSAM. We wanted to answer simple
+It started as code i used while testing MedSAM. i wanted to answer simple
 questions without rewriting the evaluation each time:
 
 - How many boxes must be drawn manually?
@@ -92,6 +92,60 @@ noisy = jitter_plan(
 ```
 
 ![Box size, translation, and expansion](docs/assets/prompt-geometry.gif)
+
+## Public MedSAM example
+
+[`examples/medsam_lidc.py`](examples/medsam_lidc.py) connects SegProbe to the
+official [MedSAM ViT-B model](https://github.com/bowang-lab/MedSAM). It expects
+one folder per case containing
+`image.nii.gz` and `mask.nii.gz`.
+
+Run it from an environment where MedSAM, PyTorch, NiBabel, and scikit-image are
+available:
+
+```bash
+python examples/medsam_lidc.py \
+  --cases-root /path/to/lidc_crops \
+  --one-per-patient \
+  --limit 5 \
+  --medsam-repo /path/to/MedSAM \
+  --checkpoint /path/to/medsam_vit_b.pth \
+  --output-dir medsam_results \
+  --device cpu
+```
+
+The script saves `results.csv` and `results.json` after every protocol. Running
+the same command again resumes from the saved results.
+
+We used it for a small public check with five LIDC-IDRI nodules, one per
+patient. The run used the official MedSAM checkpoint, no private fine-tuning,
+no postprocessing, and an oracle positive z-range from the reference mask.
+
+### Prompt density with padding=5
+
+| Protocol | Mean manual boxes | Mean generated boxes | Mean Dice ± SD |
+| --- | ---: | ---: | ---: |
+| Global | 1.0 | 16.0 | 0.372 ± 0.173 |
+| Sparse every 5 slices | 4.4 | 12.6 | 0.515 ± 0.267 |
+| Sparse every 3 slices | 7.0 | 10.0 | 0.508 ± 0.270 |
+| Sparse every 2 slices | 9.2 | 7.8 | 0.510 ± 0.270 |
+| Dense | 17.0 | 0.0 | 0.511 ± 0.271 |
+
+In this small run, sparse prompting every five slices used about 74% fewer
+manual boxes than dense prompting, with nearly the same mean Dice.
+
+### Dense prompt geometry
+
+| Box | Mean Dice ± SD |
+| --- | ---: |
+| Tight, `padding=0` | 0.843 ± 0.031 |
+| `padding=5` | 0.511 ± 0.271 |
+| Large, `padding=10` | 0.310 ± 0.224 |
+| `padding=5` with deterministic jitter | 0.363 ± 0.263 |
+
+The tight box is derived directly from the reference mask, so it is a strong
+oracle prompt. These five cases are a reproducibility example, not a model
+comparison or a clinical result.
 
 ## Inputs and image formats
 
