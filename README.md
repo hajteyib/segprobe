@@ -4,7 +4,7 @@ SegProbe makes box-prompt experiments reproducible across medical image
 segmentation models. It generates prompt protocols, records the manual effort,
 and evaluates the resulting masks through one small API.
 
-![SegProbe overview](docs/assets/segprobe-overview.png)
+![SegProbe overview](https://raw.githubusercontent.com/hajteyib/segprobe/main/docs/assets/segprobe-overview.png)
 
 It started as code i used while testing MedSAM. i wanted to answer simple
 questions without rewriting the evaluation each time:
@@ -18,7 +18,11 @@ dataset.
 
 ## Install
 
-The package is not on PyPI yet. For now, install it from a local clone:
+```bash
+python -m pip install segprobe
+```
+
+For development, install it from a local clone:
 
 ```bash
 python -m pip install -e .
@@ -68,7 +72,7 @@ Each plan reports `manual_boxes`, `generated_boxes`, and `manual_fraction`.
 
 Here, only five boxes are drawn manually. The other fifteen are interpolated.
 
-![Sparse box interpolation through a CT volume](docs/assets/sparse-prompts.gif)
+![Sparse box interpolation through a CT volume](https://raw.githubusercontent.com/hajteyib/segprobe/main/docs/assets/sparse-prompts.gif)
 
 Blue boxes are manual anchors. Orange dashed boxes are generated between them.
 The green line is the reference-mask contour.
@@ -91,7 +95,7 @@ noisy = jitter_plan(
 )
 ```
 
-![Box size, translation, and expansion](docs/assets/prompt-geometry.gif)
+![Box size, translation, and expansion](https://raw.githubusercontent.com/hajteyib/segprobe/main/docs/assets/prompt-geometry.gif)
 
 ## Public MedSAM example
 
