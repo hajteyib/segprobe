@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "promptsegeval"
+name = "segprobe"
 version = "0.1.0"
-description = "Small, model-agnostic tools for evaluating box prompts in slice-based segmentation."
+description = "Reproducible, model-agnostic prompt evaluation for medical segmentation."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -24,8 +24,8 @@ classifiers = [
 dev = ["build>=1.2", "pytest>=8", "ruff>=0.6"]
 
 [project.urls]
-Repository = "https://github.com/hajteyib/PromptSegEval"
-Issues = "https://github.com/hajteyib/PromptSegEval/issues"
+Repository = "https://github.com/hajteyib/segprobe"
+Issues = "https://github.com/hajteyib/segprobe/issues"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

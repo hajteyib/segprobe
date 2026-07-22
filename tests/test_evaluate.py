@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from promptsegeval import dice, evaluate, iou, slice_boxes, sparse_boxes
+from segprobe import dice, evaluate, iou, slice_boxes, sparse_boxes
 
 
 def box_threshold_predictor(image: np.ndarray, z_index: int, box_xyxy) -> np.ndarray:

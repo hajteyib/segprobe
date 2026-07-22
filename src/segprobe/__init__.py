@@ -1,7 +1,7 @@
 """Model-agnostic box-prompt evaluation for slice-based segmentation."""
 
-from promptsegeval.evaluate import EvaluationResult, SlicePredictor, dice, evaluate, iou
-from promptsegeval.prompts import (
+from segprobe.evaluate import EvaluationResult, SlicePredictor, dice, evaluate, iou
+from segprobe.prompts import (
     Box,
     BoxPrompt,
     PromptPlan,

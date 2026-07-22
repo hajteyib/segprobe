@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from promptsegeval import evaluate, sparse_boxes
+from segprobe import evaluate, sparse_boxes
 
 target = np.zeros((8, 64, 64), dtype=np.uint8)
 target[2:7, 20:35, 25:42] = 1

@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from promptsegeval import (
+from segprobe import (
     BoxPrompt,
     PromptPlan,
     global_box,

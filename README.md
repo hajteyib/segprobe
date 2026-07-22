@@ -1,15 +1,19 @@
-# PromptSegEval
+# SegProbe
 
-PromptSegEval is a small Python library for controlled box-prompt experiments in
-slice-based segmentation.
+SegProbe is a focused toolkit for reproducible prompt evaluation in medical
+image segmentation. It makes prompt-efficiency and prompt-robustness experiments
+easy to define, compare, and reuse across models.
 
-It grew from evaluation code we used to answer simple questions: how many boxes
-does a model really need, and how much does its result change when those boxes
-are imperfect?
+With one NumPy dependency, SegProbe can:
 
-The library does not train a model. It creates reproducible prompt plans, keeps
-track of manual effort, and evaluates any model that can predict one slice from
-one box.
+- generate dense, global, and sparse-interpolated box protocols;
+- perturb boxes reproducibly;
+- measure manual prompt effort alongside segmentation quality;
+- evaluate any slice-based model through one Python callback.
+
+It grew from real MedSAM evaluation code used to answer two practical
+questions: how many manual boxes does a model need, and how much does its result
+change when those boxes are imperfect?
 
 ## Install
 
@@ -22,7 +26,7 @@ python -m pip install -e .
 ## Quick example
 
 ```python
-from promptsegeval import evaluate, sparse_boxes
+from segprobe import evaluate, sparse_boxes
 
 plan = sparse_boxes(target_mask, every=3, padding=5)
 
@@ -44,7 +48,7 @@ nnInteractive, or a local model.
 ## Prompt plans
 
 ```python
-from promptsegeval import global_box, jitter_plan, slice_boxes, sparse_boxes
+from segprobe import global_box, jitter_plan, slice_boxes, sparse_boxes
 
 dense = slice_boxes(mask, padding=5)
 single = global_box(mask, padding=5)
@@ -94,24 +98,25 @@ as end-to-end detection results.
 The manual-box count is a transparent effort proxy. It is not a measurement of
 annotation time.
 
-PromptSegEval is a research evaluation tool. It is not intended for clinical
+SegProbe is a research evaluation tool. It is not intended for clinical
 decision-making.
 
 ## Why keep this separate from a study repository?
 
 A study repository contains its data preparation, model configuration, splits,
-and analyses. PromptSegEval contains only the reusable prompt protocol. A study
+and analyses. SegProbe contains only the reusable prompt protocol. A study
 can pin the exact package version it used and keep its scientific pipeline
 independent.
 
 ## Related work
 
-PromptSegEval focuses on a small installable interface rather than introducing
-a new segmentation model or claiming a new interpolation method. Related
-benchmarking work includes
+SegProbe provides the reusable protocol layer, rather than another segmentation
+model or a repository tied to one experiment. Related benchmarking work includes
 [RadioActive](https://arxiv.org/abs/2411.07885),
 [BREPS](https://arxiv.org/abs/2601.15123), and
-[IMIS-Bench](https://github.com/uni-medical/IMIS-Bench).
+[IMIS-Bench](https://github.com/uni-medical/IMIS-Bench). The
+[3DAnnotationSimSAM2](https://github.com/KatherLab/3DAnnotationSimSAM2) project
+also studies annotation effort, with a workflow built specifically around SAM2.
 
 ## Development
 

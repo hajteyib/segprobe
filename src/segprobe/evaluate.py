@@ -6,7 +6,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from promptsegeval.prompts import Box, PromptPlan
+from segprobe.prompts import Box, PromptPlan
 
 
 class SlicePredictor(Protocol):
