@@ -66,7 +66,30 @@ sparse = sparse_boxes(mask, every=3, padding=5)
 | `sparse_boxes` | one every N positive slices, plus the last | manual anchors and interpolated boxes |
 
 Each plan reports `manual_boxes`, `generated_boxes`, and `manual_fraction`.
-`plan.to_dict()` returns plain Python values ready for JSON.
+`plan.to_dict()` returns the boxes and protocol parameters as plain Python
+values ready for JSON. `PromptPlan.from_dict()` restores the same plan later.
+
+### Interpolate boxes you already have
+
+You do not need a reference mask if the boxes were drawn manually or produced
+by another tool:
+
+```python
+from segprobe import interpolate_boxes
+
+plan = interpolate_boxes(
+    {
+        10: (40, 50, 90, 100),
+        20: (45, 55, 96, 108),
+    },
+    shape_zyx=(30, 512, 512),
+)
+```
+
+By default, this returns one box on every slice from the first anchor to the
+last. Pass `slices=[10, 12, 14, 16, 18, 20]` to generate boxes only on selected
+slices. The anchors stay marked as manual and the interpolated boxes as
+generated.
 
 ### Sparse prompts
 
@@ -81,7 +104,8 @@ The green line is the reference-mask contour.
 
 Box size and placement can change a promptable model's result. SegProbe can add
 padding or apply deterministic perturbations, so the same stress test can be
-run again with the same seed.
+run again with the same seed. A non-empty `sample_key` keeps the perturbations
+different across cases, and the sampled box always overlaps its source box.
 
 ```python
 from segprobe import jitter_plan
@@ -179,12 +203,14 @@ report.
 
 ## Scope
 
-The current prompt generators use a reference mask. They are made for
-controlled oracle-prompt evaluation, not automatic lesion localization.
+The mask-based prompt generators are made for controlled oracle-prompt
+evaluation, not automatic lesion localization. `interpolate_boxes` can instead
+use boxes supplied directly by a reader, detector, or annotation tool.
 
-Only reference-positive slices receive a box, so the positive z-range is known.
-Results should be described as prompt-effort or prompt-robustness experiments,
-not end-to-end detection results.
+With the mask-based generators, only reference-positive slices receive a box,
+so the positive z-range is known. Those results should be described as
+prompt-effort or prompt-robustness experiments, not end-to-end detection
+results.
 
 The manual-box count is an effort proxy. It is not a measurement of annotation
 time. SegProbe is a research evaluation tool and is not intended for clinical

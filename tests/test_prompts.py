@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -7,6 +9,7 @@ from segprobe import (
     BoxPrompt,
     PromptPlan,
     global_box,
+    interpolate_boxes,
     jitter_box,
     jitter_plan,
     slice_boxes,
@@ -93,6 +96,51 @@ def test_sparse_every_one_matches_slice_boxes() -> None:
     assert sparse.manual_boxes == dense.manual_boxes
 
 
+def test_sparse_boxes_keep_disconnected_z_components_separate() -> None:
+    mask = np.zeros((8, 20, 20), dtype=np.uint8)
+    mask[1, 2:4, 2:4] = 1
+    mask[2, 3:5, 3:5] = 1
+    mask[6, 14:16, 14:16] = 1
+    mask[7, 15:17, 15:17] = 1
+
+    plan = sparse_boxes(mask, every=3)
+
+    assert [prompt.z for prompt in plan.prompts] == [1, 2, 6, 7]
+    assert [prompt.z for prompt in plan.prompts if prompt.is_manual] == [1, 2, 6, 7]
+    assert plan.params["separate_z_components"] is True
+
+
+def test_interpolate_boxes_works_without_a_reference_mask() -> None:
+    plan = interpolate_boxes(
+        {2: (2, 4, 6, 8), 6: (6, 8, 10, 12)},
+        shape_zyx=(10, 20, 20),
+    )
+
+    assert [prompt.z for prompt in plan.prompts] == [2, 3, 4, 5, 6]
+    assert [prompt.box for prompt in plan.prompts] == [
+        (2, 4, 6, 8),
+        (3, 5, 7, 9),
+        (4, 6, 8, 10),
+        (5, 7, 9, 11),
+        (6, 8, 10, 12),
+    ]
+    assert plan.manual_boxes == 2
+    assert plan.generated_boxes == 3
+    assert plan.oracle_z_range is False
+
+
+def test_interpolate_boxes_accepts_selected_slices_and_rejects_extrapolation() -> None:
+    anchors = {2: (2, 2, 4, 4), 6: (6, 6, 8, 8)}
+
+    plan = interpolate_boxes(anchors, shape_zyx=(8, 10, 10), slices=[2, 4, 6])
+
+    assert [prompt.z for prompt in plan.prompts] == [2, 4, 6]
+    with pytest.raises(ValueError, match="between the first and last"):
+        interpolate_boxes(anchors, shape_zyx=(8, 10, 10), slices=[1, 2, 4, 6])
+    with pytest.raises(ValueError, match="include every anchor"):
+        interpolate_boxes(anchors, shape_zyx=(8, 10, 10), slices=[2, 3, 4])
+
+
 @pytest.mark.parametrize("factory", [slice_boxes, global_box])
 def test_prompt_plans_reject_empty_masks(factory) -> None:
     with pytest.raises(ValueError, match="empty mask"):
@@ -138,6 +186,29 @@ def test_jitter_box_is_deterministic_and_valid() -> None:
     assert first[1] < box[3] and box[1] < first[3]
 
 
+def test_jitter_box_preserves_overlap_without_silent_fallbacks() -> None:
+    box = (250, 250, 252, 252)
+    jittered = {
+        jitter_box(
+            box,
+            shape_yx=(512, 512),
+            max_translate=200,
+            max_expand=0,
+            seed=seed,
+        )
+        for seed in range(50)
+    }
+
+    assert len(jittered) > 1
+    assert all(
+        candidate[0] < box[2]
+        and box[0] < candidate[2]
+        and candidate[1] < box[3]
+        and box[1] < candidate[3]
+        for candidate in jittered
+    )
+
+
 def test_jitter_plan_preserves_effort_and_uses_sample_key() -> None:
     mask = np.zeros((4, 12, 12), dtype=np.uint8)
     mask[1:4, 3:7, 4:8] = 1
@@ -152,6 +223,25 @@ def test_jitter_plan_preserves_effort_and_uses_sample_key() -> None:
     assert first.manual_boxes == plan.manual_boxes
     assert first.generated_boxes == plan.generated_boxes
     assert first.strategy.endswith("+jitter")
+    assert first.params["transforms"] == [
+        {
+            "name": "jitter",
+            "max_translate": 2,
+            "max_expand": 3,
+            "seed": 7,
+            "sample_key": "case-a",
+            "preserve_overlap": True,
+        }
+    ]
+
+
+def test_jitter_plan_requires_a_non_empty_sample_key() -> None:
+    plan = slice_boxes(np.ones((2, 4, 4), dtype=np.uint8))
+
+    with pytest.raises(TypeError, match="sample_key"):
+        jitter_plan(plan, seed=1)
+    with pytest.raises(ValueError, match="non-empty"):
+        jitter_plan(plan, seed=1, sample_key="")
 
 
 def test_prompt_plan_validates_order_and_bounds() -> None:
@@ -175,3 +265,23 @@ def test_plan_dict_contains_effort_and_plain_values() -> None:
     assert payload["manual_boxes"] == 1
     assert payload["generated_boxes"] == 1
     assert payload["prompts"][0]["box_xyxy"] == [1, 1, 3, 3]
+    assert payload["params"] == {"padding": 0}
+
+
+def test_prompt_plan_json_round_trip() -> None:
+    plan = interpolate_boxes(
+        {1: (1, 2, 4, 5), 3: (3, 4, 6, 7)},
+        shape_zyx=(5, 10, 10),
+    )
+
+    restored = PromptPlan.from_dict(json.loads(json.dumps(plan.to_dict())))
+
+    assert restored == plan
+
+
+def test_prompt_plan_from_dict_rejects_inconsistent_effort() -> None:
+    payload = global_box(np.ones((2, 4, 4), dtype=np.uint8)).to_dict()
+    payload["manual_boxes"] = 99
+
+    with pytest.raises(ValueError, match="manual_boxes"):
+        PromptPlan.from_dict(payload)
