@@ -38,9 +38,11 @@ from segprobe import evaluate, sparse_boxes
 
 plan = sparse_boxes(target_mask, every=3, padding=5)
 
+
 def predictor(volume, z_index, box_xyxy):
     image_slice = volume[z_index]
     return my_model.predict(image_slice, box=box_xyxy)
+
 
 result = evaluate(predictor, image_volume, target_mask, plan)
 
@@ -60,10 +62,12 @@ import numpy as np
 
 from segprobe import evaluate_volume
 
+
 def volume_predictor(volume, plan):
     box_prior = plan.to_prior_channel()
     model_input = np.stack([volume, box_prior], axis=0)
     return my_3d_model(model_input)
+
 
 result = evaluate_volume(volume_predictor, image_volume, target_mask, plan)
 ```
