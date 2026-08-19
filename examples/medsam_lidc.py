@@ -150,11 +150,15 @@ class MedSAMAdapter:
             a_min=1e-8,
             a_max=None,
         )
-        tensor = self.torch.as_tensor(
-            image_1024,
-            dtype=self.torch.float32,
-            device=self.device,
-        ).permute(2, 0, 1).unsqueeze(0)
+        tensor = (
+            self.torch.as_tensor(
+                image_1024,
+                dtype=self.torch.float32,
+                device=self.device,
+            )
+            .permute(2, 0, 1)
+            .unsqueeze(0)
+        )
         with self.torch.inference_mode():
             return self.model.image_encoder(tensor)
 
@@ -231,8 +235,9 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
 def save_rows(rows: list[dict[str, Any]], csv_path: Path, json_path: Path) -> None:
     temp_csv = csv_path.with_suffix(".csv.tmp")
     temp_json = json_path.with_suffix(".json.tmp")
+    fieldnames = list(dict.fromkeys(key for row in rows for key in row))
     with temp_csv.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
     temp_json.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
