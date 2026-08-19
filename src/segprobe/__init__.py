@@ -1,9 +1,23 @@
-"""Model-agnostic box-prompt evaluation for slice-based segmentation."""
+"""Model-agnostic box-prompt evaluation for medical segmentation."""
 
-from segprobe.evaluate import EvaluationResult, SlicePredictor, dice, evaluate, iou
+from segprobe._version import __version__
+from segprobe.evaluate import (
+    EvaluationResult,
+    PostprocessStep,
+    SlicePredictor,
+    VolumePredictor,
+    dice,
+    evaluate,
+    evaluate_volume,
+    iou,
+    largest_connected_component,
+    lift_slice_predictor,
+)
+from segprobe.geometry import Geometry
 from segprobe.prompts import (
     Box,
     BoxPrompt,
+    CropBounds,
     PromptPlan,
     global_box,
     interpolate_boxes,
@@ -13,23 +27,51 @@ from segprobe.prompts import (
     sparse_boxes,
     tight_box,
 )
+from segprobe.study import (
+    Case,
+    Model,
+    PromptEffortCurve,
+    PromptEffortPoint,
+    PromptProtocol,
+    StudyResult,
+    prompt_effort_curves,
+    run_study,
+    verify_protocol_lock,
+    write_protocol_lock,
+)
 
 __all__ = [
     "Box",
     "BoxPrompt",
+    "Case",
+    "CropBounds",
     "EvaluationResult",
+    "Geometry",
+    "Model",
+    "PostprocessStep",
+    "PromptEffortCurve",
+    "PromptEffortPoint",
     "PromptPlan",
+    "PromptProtocol",
     "SlicePredictor",
+    "StudyResult",
+    "VolumePredictor",
+    "__version__",
     "dice",
     "evaluate",
+    "evaluate_volume",
     "global_box",
     "interpolate_boxes",
     "iou",
     "jitter_box",
     "jitter_plan",
+    "largest_connected_component",
+    "lift_slice_predictor",
+    "prompt_effort_curves",
+    "run_study",
     "slice_boxes",
     "sparse_boxes",
     "tight_box",
+    "verify_protocol_lock",
+    "write_protocol_lock",
 ]
-
-__version__ = "0.1.1"

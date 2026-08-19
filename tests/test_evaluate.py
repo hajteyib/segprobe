@@ -3,7 +3,17 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from segprobe import dice, evaluate, iou, slice_boxes, sparse_boxes
+from segprobe import (
+    PostprocessStep,
+    dice,
+    evaluate,
+    evaluate_volume,
+    iou,
+    largest_connected_component,
+    lift_slice_predictor,
+    slice_boxes,
+    sparse_boxes,
+)
 
 
 def box_threshold_predictor(image: np.ndarray, z_index: int, box_xyxy) -> np.ndarray:
@@ -77,3 +87,74 @@ def test_binary_metrics_cover_empty_partial_and_mismatched_masks() -> None:
     assert iou(first, second) == pytest.approx(1 / 3)
     with pytest.raises(ValueError, match="shapes differ"):
         dice(np.zeros((2, 2)), np.zeros((2, 3)))
+
+
+def test_evaluate_volume_passes_the_full_prompt_plan() -> None:
+    target = np.zeros((3, 8, 8), dtype=np.uint8)
+    target[1:, 2:5, 3:6] = 1
+    image = target.astype(np.float32)
+    plan = sparse_boxes(target, every=3)
+
+    def predictor(volume, received_plan):
+        assert received_plan is plan
+        return volume * received_plan.to_prior_channel()
+
+    result = evaluate_volume(predictor, image, target, plan, threshold=0.5)
+
+    assert np.array_equal(result.prediction, target > 0)
+    assert result.dice == 1.0
+    assert result.threshold == 0.5
+
+
+def test_slice_predictor_can_be_lifted_without_changing_its_output() -> None:
+    target = np.zeros((3, 8, 8), dtype=np.uint8)
+    target[1:, 2:5, 3:6] = 1
+    plan = slice_boxes(target)
+
+    direct = evaluate(box_threshold_predictor, target, target, plan)
+    lifted = evaluate_volume(lift_slice_predictor(box_threshold_predictor), target, target, plan)
+
+    assert np.array_equal(lifted.prediction, direct.prediction)
+
+
+def test_postprocessing_is_named_and_reports_raw_and_final_scores() -> None:
+    target = np.zeros((3, 8, 8), dtype=np.uint8)
+    target[:, 2:5, 2:5] = 1
+    plan = slice_boxes(target)
+
+    def predictor(image, received_plan):
+        del received_plan
+        prediction = image.copy()
+        prediction[0, 7, 7] = 1
+        return prediction
+
+    step = PostprocessStep("largest_component", largest_connected_component)
+    result = evaluate_volume(predictor, target, target, plan, postprocess=[step])
+
+    assert result.raw_dice < 1.0
+    assert result.dice == 1.0
+    assert result.to_dict()["postprocessing"] == [{"name": "largest_component", "params": {}}]
+
+
+def test_volume_and_postprocess_shapes_are_checked() -> None:
+    target = np.ones((2, 3, 4), dtype=np.uint8)
+    plan = slice_boxes(target)
+
+    with pytest.raises(ValueError, match="Volume predictor returned shape"):
+        evaluate_volume(lambda image, prompt: image[0], target, target, plan)
+
+    bad_step = PostprocessStep("bad", lambda mask: mask[0])
+    with pytest.raises(ValueError, match="Postprocess step 'bad'"):
+        evaluate_volume(lambda image, prompt: image, target, target, plan, postprocess=[bad_step])
+
+
+def test_largest_component_supports_empty_2d_and_3d_masks() -> None:
+    empty = np.zeros((3, 4), dtype=np.uint8)
+    mask = np.zeros((2, 5, 5), dtype=np.uint8)
+    mask[:, 1:3, 1:3] = 1
+    mask[1, 4, 4] = 1
+
+    assert not largest_connected_component(empty).any()
+    assert largest_connected_component(mask).sum() == 8
+    with pytest.raises(ValueError, match="2D or 3D"):
+        largest_connected_component(np.zeros((1, 2, 3, 4)))

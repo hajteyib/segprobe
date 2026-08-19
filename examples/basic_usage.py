@@ -16,9 +16,7 @@ def predictor(volume, z_index, box_xyxy):
 
     x_min, y_min, x_max, y_max = box_xyxy
     predicted = np.zeros(volume.shape[1:3], dtype=bool)
-    predicted[y_min:y_max, x_min:x_max] = (
-        volume[z_index, y_min:y_max, x_min:x_max] > 0.5
-    )
+    predicted[y_min:y_max, x_min:x_max] = volume[z_index, y_min:y_max, x_min:x_max] > 0.5
     return predicted
 
 

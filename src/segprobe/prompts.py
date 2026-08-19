@@ -9,7 +9,11 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from numpy.typing import ArrayLike
 
+from segprobe.geometry import Geometry
+
 Box = tuple[int, int, int, int]
+Padding = int | tuple[int, int]
+CropBounds = tuple[int, int, int, int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +34,7 @@ class PromptPlan:
     prompts: tuple[BoxPrompt, ...]
     oracle_z_range: bool = True
     params: Mapping[str, object] = field(default_factory=dict, hash=False)
+    spacing_zyx: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
     def __post_init__(self) -> None:
         if not isinstance(self.strategy, str) or not self.strategy:
@@ -38,7 +43,9 @@ class PromptPlan:
             raise TypeError("oracle_z_range must be a boolean.")
         if not isinstance(self.params, Mapping):
             raise TypeError("params must be a mapping.")
-        object.__setattr__(self, "shape_zyx", _shape_zyx(self.shape_zyx))
+        geometry = Geometry(self.shape_zyx, self.spacing_zyx)
+        object.__setattr__(self, "shape_zyx", geometry.shape_zyx)
+        object.__setattr__(self, "spacing_zyx", geometry.spacing_zyx)
         object.__setattr__(self, "params", deepcopy(dict(self.params)))
 
         depth, height, width = self.shape_zyx
@@ -65,10 +72,59 @@ class PromptPlan:
     def manual_fraction(self) -> float:
         return self.manual_boxes / len(self.prompts) if self.prompts else 0.0
 
+    @property
+    def geometry(self) -> Geometry:
+        return Geometry(self.shape_zyx, self.spacing_zyx)
+
+    def to_prior_channel(
+        self,
+        *,
+        manual_only: bool = False,
+        dtype: object = np.float32,
+        value: float = 1,
+    ) -> np.ndarray:
+        """Rasterize the delivered boxes as a ``z, y, x`` model input channel."""
+
+        if not isinstance(manual_only, bool):
+            raise TypeError("manual_only must be a boolean.")
+        prior = np.zeros(self.shape_zyx, dtype=dtype)
+        for prompt in self.prompts:
+            if manual_only and not prompt.is_manual:
+                continue
+            x_min, y_min, x_max, y_max = prompt.box
+            prior[prompt.z, y_min:y_max, x_min:x_max] = value
+        return prior
+
+    def to_crop_bounds(
+        self,
+        *,
+        margin: int | tuple[int, int, int] = 0,
+        margin_mm: float | None = None,
+    ) -> CropBounds:
+        """Return a half-open ``zyxzyx`` crop enclosing every delivered box."""
+
+        if not self.prompts:
+            raise ValueError("Cannot create crop bounds from a plan without prompts.")
+        margin_zyx = _margin_zyx(margin)
+        if margin_mm is not None:
+            if margin_zyx != (0, 0, 0):
+                raise ValueError("Use margin or margin_mm, not both.")
+            margin_zyx = self.geometry.margin_zyx(margin_mm)
+        margin_z, margin_y, margin_x = margin_zyx
+        depth, height, width = self.shape_zyx
+        z_min = max(0, min(prompt.z for prompt in self.prompts) - margin_z)
+        y_min = max(0, min(prompt.box[1] for prompt in self.prompts) - margin_y)
+        x_min = max(0, min(prompt.box[0] for prompt in self.prompts) - margin_x)
+        z_max = min(depth, max(prompt.z for prompt in self.prompts) + 1 + margin_z)
+        y_max = min(height, max(prompt.box[3] for prompt in self.prompts) + margin_y)
+        x_max = min(width, max(prompt.box[2] for prompt in self.prompts) + margin_x)
+        return z_min, y_min, x_min, z_max, y_max, x_max
+
     def to_dict(self) -> dict[str, object]:
         return {
             "strategy": self.strategy,
             "shape_zyx": list(self.shape_zyx),
+            "spacing_zyx": list(self.spacing_zyx),
             "oracle_z_range": self.oracle_z_range,
             "params": deepcopy(dict(self.params)),
             "manual_boxes": self.manual_boxes,
@@ -119,6 +175,7 @@ class PromptPlan:
             prompts=tuple(prompts),
             oracle_z_range=oracle_z_range,
             params=params,
+            spacing_zyx=payload.get("spacing_zyx", (1.0, 1.0, 1.0)),
         )
         for key, actual in (
             ("manual_boxes", plan.manual_boxes),
@@ -129,7 +186,7 @@ class PromptPlan:
         return plan
 
 
-def tight_box(mask_slice: ArrayLike, *, padding: int = 0) -> Box:
+def tight_box(mask_slice: ArrayLike, *, padding: Padding = 0) -> Box:
     """Return a half-open ``xyxy`` box around one non-empty 2D mask."""
 
     mask = np.asarray(mask_slice) > 0
@@ -137,53 +194,92 @@ def tight_box(mask_slice: ArrayLike, *, padding: int = 0) -> Box:
         raise ValueError(f"Expected a 2D mask, got shape {mask.shape}.")
     if not mask.any():
         raise ValueError("Cannot create a box from an empty mask.")
-    padding = _non_negative_int(padding, name="padding")
+    padding_y, padding_x = _padding_yx(padding)
     ys, xs = np.where(mask)
     return _clamp_box(
         (
-            int(xs.min()) - padding,
-            int(ys.min()) - padding,
-            int(xs.max()) + 1 + padding,
-            int(ys.max()) + 1 + padding,
+            int(xs.min()) - padding_x,
+            int(ys.min()) - padding_y,
+            int(xs.max()) + 1 + padding_x,
+            int(ys.max()) + 1 + padding_y,
         ),
         height=mask.shape[0],
         width=mask.shape[1],
     )
 
 
-def slice_boxes(mask: ArrayLike, *, padding: int = 0) -> PromptPlan:
+def slice_boxes(
+    mask: ArrayLike,
+    *,
+    padding: Padding = 0,
+    geometry: Geometry | None = None,
+    padding_mm: float | None = None,
+) -> PromptPlan:
     """Create one manual box on every positive slice of a 3D mask."""
 
     target = _non_empty_3d_mask(mask)
+    _require_geometry_for_mm(geometry, padding_mm)
+    geometry = _geometry_for(target, geometry)
+    pixel_padding, params = _resolve_padding(padding, geometry, padding_mm)
     prompts = tuple(
-        BoxPrompt(z=z, box=tight_box(target[z], padding=padding))
+        BoxPrompt(z=z, box=tight_box(target[z], padding=pixel_padding))
         for z in _positive_slices(target)
     )
-    return PromptPlan("slice_boxes", target.shape, prompts, params={"padding": padding})
+    return PromptPlan(
+        "slice_boxes",
+        target.shape,
+        prompts,
+        params=params,
+        spacing_zyx=geometry.spacing_zyx,
+    )
 
 
-def global_box(mask: ArrayLike, *, padding: int = 0) -> PromptPlan:
+def global_box(
+    mask: ArrayLike,
+    *,
+    padding: Padding = 0,
+    geometry: Geometry | None = None,
+    padding_mm: float | None = None,
+) -> PromptPlan:
     """Reuse one manually drawn global XY box on every positive slice."""
 
     target = _non_empty_3d_mask(mask)
+    _require_geometry_for_mm(geometry, padding_mm)
+    geometry = _geometry_for(target, geometry)
+    pixel_padding, params = _resolve_padding(padding, geometry, padding_mm)
     positive = _positive_slices(target)
-    box = tight_box(target.any(axis=0), padding=padding)
+    box = tight_box(target.any(axis=0), padding=pixel_padding)
     prompts = tuple(
-        BoxPrompt(z=z, box=box, is_manual=(index == 0))
-        for index, z in enumerate(positive)
+        BoxPrompt(z=z, box=box, is_manual=(index == 0)) for index, z in enumerate(positive)
     )
-    return PromptPlan("global_box", target.shape, prompts, params={"padding": padding})
+    return PromptPlan(
+        "global_box",
+        target.shape,
+        prompts,
+        params=params,
+        spacing_zyx=geometry.spacing_zyx,
+    )
 
 
-def sparse_boxes(mask: ArrayLike, *, every: int, padding: int = 0) -> PromptPlan:
+def sparse_boxes(
+    mask: ArrayLike,
+    *,
+    every: int,
+    padding: Padding = 0,
+    geometry: Geometry | None = None,
+    padding_mm: float | None = None,
+) -> PromptPlan:
     """Draw boxes every N positive slices and linearly interpolate the rest."""
 
     target = _non_empty_3d_mask(mask)
+    _require_geometry_for_mm(geometry, padding_mm)
+    geometry = _geometry_for(target, geometry)
+    pixel_padding, padding_params = _resolve_padding(padding, geometry, padding_mm)
     every = _positive_int(every, name="every")
     prompts = []
     for component in _contiguous_runs(_positive_slices(target)):
         anchors = _anchor_slices(component, every)
-        anchor_boxes = {z: tight_box(target[z], padding=padding) for z in anchors}
+        anchor_boxes = {z: tight_box(target[z], padding=pixel_padding) for z in anchors}
         prompts.extend(
             BoxPrompt(
                 z=z,
@@ -200,7 +296,8 @@ def sparse_boxes(mask: ArrayLike, *, every: int, padding: int = 0) -> PromptPlan
         f"sparse_boxes_every_{every}",
         target.shape,
         tuple(prompts),
-        params={"every": every, "padding": padding, "separate_z_components": True},
+        params={"every": every, **padding_params, "separate_z_components": True},
+        spacing_zyx=geometry.spacing_zyx,
     )
 
 
@@ -209,6 +306,7 @@ def interpolate_boxes(
     *,
     shape_zyx: tuple[int, int, int],
     slices: Iterable[int] | None = None,
+    spacing_zyx: tuple[float, float, float] = (1.0, 1.0, 1.0),
 ) -> PromptPlan:
     """Linearly interpolate user-provided boxes without requiring a reference mask."""
 
@@ -260,6 +358,7 @@ def interpolate_boxes(
         prompts,
         oracle_z_range=False,
         params={"interpolation": "linear", "slices": requested_slices},
+        spacing_zyx=spacing_zyx,
     )
 
 
@@ -361,6 +460,42 @@ def _non_empty_3d_mask(mask: ArrayLike) -> np.ndarray:
     return target
 
 
+def _geometry_for(target: np.ndarray, geometry: Geometry | None) -> Geometry:
+    if geometry is None:
+        return Geometry(target.shape)
+    if not isinstance(geometry, Geometry):
+        raise TypeError("geometry must be a Geometry instance.")
+    if geometry.shape_zyx != target.shape:
+        raise ValueError(
+            f"Geometry shape {geometry.shape_zyx} does not match mask shape {target.shape}."
+        )
+    return geometry
+
+
+def _require_geometry_for_mm(geometry: Geometry | None, padding_mm: float | None) -> None:
+    if padding_mm is not None and geometry is None:
+        raise ValueError("geometry is required when padding_mm is used.")
+
+
+def _resolve_padding(
+    padding: Padding,
+    geometry: Geometry,
+    padding_mm: float | None,
+) -> tuple[tuple[int, int], dict[str, object]]:
+    padding_yx = _padding_yx(padding)
+    if padding_mm is None:
+        stored: int | list[int]
+        stored = padding_yx[0] if padding_yx[0] == padding_yx[1] else list(padding_yx)
+        return padding_yx, {"padding": stored}
+    if padding_yx != (0, 0):
+        raise ValueError("Use padding or padding_mm, not both.")
+    converted = geometry.padding_yx(padding_mm)
+    return converted, {
+        "padding_mm": float(padding_mm),
+        "padding_yx": list(converted),
+    }
+
+
 def _positive_slices(mask: np.ndarray) -> list[int]:
     return np.flatnonzero(mask.any(axis=(1, 2))).tolist()
 
@@ -451,6 +586,21 @@ def _non_negative_int(value: int, *, name: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(f"{name} must be a non-negative integer, got {value!r}.")
     return value
+
+
+def _padding_yx(value: Padding) -> tuple[int, int]:
+    if isinstance(value, tuple) and len(value) == 2:
+        return (
+            _non_negative_int(value[0], name="padding y"),
+            _non_negative_int(value[1], name="padding x"),
+        )
+    return (_non_negative_int(value, name="padding"),) * 2
+
+
+def _margin_zyx(value: int | tuple[int, int, int]) -> tuple[int, int, int]:
+    if isinstance(value, tuple) and len(value) == 3:
+        return tuple(_non_negative_int(item, name="margin value") for item in value)
+    return (_non_negative_int(value, name="margin"),) * 3
 
 
 def _positive_int(value: int, *, name: str) -> int:
